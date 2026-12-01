@@ -7,6 +7,7 @@ import UIKit
 struct ContentView: View {
     @State private var selectedItems: [PhotosPickerItem] = []
     @State private var images: [UIImage] = []
+    @State private var photoAuthorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
 
     var body: some View {
         NavigationStack {
@@ -43,19 +44,40 @@ struct ContentView: View {
             .navigationTitle("Phone Photos")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    PhotosPicker(
-                        selection: $selectedItems,
-                        maxSelectionCount: 100,
-                        matching: .images,
-                        photoLibrary: PHPhotoLibrary.shared()
-                    ) {
-                        Label("Choose Photos", systemImage: "plus")
+                    if photoAuthorization == .authorized {
+                        PhotosPicker(
+                            selection: $selectedItems,
+                            maxSelectionCount: 100,
+                            matching: .images,
+                            photoLibrary: PHPhotoLibrary.shared()
+                        ) {
+                            Label("Choose Photos", systemImage: "plus")
+                        }
                     }
                 }
             }
-            .task(id: selectedItems) {
-                await loadSelectedPhotos()
+            .safeAreaInset(edge: .bottom) {
+                if photoAuthorization != .authorized {
+                    PermissionBanner(authorization: photoAuthorization, requestAccess: requestFullPhotoAccess)
+                }
             }
+            .task {
+                await requestFullPhotoAccess()
+            }
+            .task(id: selectedItems) {
+                if photoAuthorization == .authorized {
+                    await loadSelectedPhotos()
+                }
+            }
+        }
+    }
+
+    private func requestFullPhotoAccess() async {
+        let current = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        if current == .notDetermined {
+            photoAuthorization = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        } else {
+            photoAuthorization = current
         }
     }
 
@@ -68,5 +90,35 @@ struct ContentView: View {
             }
         }
         images = loadedImages
+    }
+}
+
+@available(iOS 16.0, *)
+private struct PermissionBanner: View {
+    let authorization: PHAuthorizationStatus
+    let requestAccess: () async -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Text(authorization == .limited ? "Limited photo access is enabled." : "Full photo access is needed.")
+                .font(.subheadline.weight(.semibold))
+            Text("Allow access to your entire Photos library to use this app.")
+                .font(.caption)
+                .multilineTextAlignment(.center)
+                .foregroundColor(.secondary)
+            Button(authorization == .denied || authorization == .restricted ? "Open Settings" : "Allow Full Photo Access") {
+                if authorization == .denied || authorization == .restricted {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                } else {
+                    Task { await requestAccess() }
+                }
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .frame(maxWidth: .infinity)
+        .padding()
+        .background(.regularMaterial)
     }
 }
