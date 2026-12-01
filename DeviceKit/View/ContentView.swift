@@ -1,7 +1,9 @@
 import SwiftUI
 import PhotosUI
+import Photos
 import UIKit
 
+@available(iOS 16.0, *)
 struct ContentView: View {
     @State private var selectedItems: [PhotosPickerItem] = []
     @State private var images: [UIImage] = []
@@ -38,7 +40,7 @@ struct ContentView: View {
                         selection: $selectedItems,
                         maxSelectionCount: 100,
                         matching: .images,
-                        photoLibrary: .shared
+                        photoLibrary: PHPhotoLibrary.shared()
                     ) {
                         Label("Choose Photos", systemImage: "plus")
                     }
