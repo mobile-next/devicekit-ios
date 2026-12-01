@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+concurrency:
+  group: phone-photos-ios-build
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-13

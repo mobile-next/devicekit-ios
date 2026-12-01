@@ -8,6 +8,10 @@ on:
   pull_request:
     branches: [ main ]
 
+concurrency:
+  group: devicekit-full-build
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
