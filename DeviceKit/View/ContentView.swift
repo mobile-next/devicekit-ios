@@ -1,124 +1,166 @@
 import SwiftUI
-import PhotosUI
 import Photos
 import UIKit
 
+extension PHAsset: Identifiable {
+    public var id: String { localIdentifier }
+}
+
 @available(iOS 16.0, *)
 struct ContentView: View {
-    @State private var selectedItems: [PhotosPickerItem] = []
-    @State private var images: [UIImage] = []
-    @State private var photoAuthorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+    @StateObject private var library = PhotoLibraryModel()
+    @State private var selectedAsset: PHAsset?
 
     var body: some View {
         NavigationStack {
             Group {
-                if images.isEmpty {
-                    VStack(spacing: 12) {
-                        Image(systemName: "photo.on.rectangle.angled")
-                            .font(.system(size: 44))
-                            .foregroundColor(.secondary)
-                        Text("No Photos Selected")
-                            .font(.headline)
-                        Text("Choose photos from your iPhone library to view them here.")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .padding()
-                } else {
-                    ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 3)], spacing: 3) {
-                            ForEach(Array(images.enumerated()), id: \.offset) { _, image in
-                                Image(uiImage: image)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 110, maxHeight: 150)
-                                    .clipped()
-                                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                            }
+                if library.authorization == .authorized {
+                    if library.assets.isEmpty {
+                        VStack(spacing: 12) {
+                            Image(systemName: "photo.on.rectangle").font(.system(size: 44)).foregroundColor(.secondary)
+                            Text("No Photos").font(.headline)
                         }
-                        .padding(6)
+                    } else {
+                        ScrollView {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 3)], spacing: 3) {
+                                ForEach(library.assets, id: \.localIdentifier) { asset in
+                                    PhotoThumbnail(asset: asset, manager: library.imageManager)
+                                        .frame(height: 110)
+                                        .contentShape(Rectangle())
+                                        .onTapGesture { selectedAsset = asset }
+                                }
+                            }.padding(6)
+                        }
                     }
+                } else {
+                    PermissionView(authorization: library.authorization) { await library.requestAccess() }
                 }
             }
             .navigationTitle("Phone Photos")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    if photoAuthorization == .authorized {
-                        PhotosPicker(
-                            selection: $selectedItems,
-                            maxSelectionCount: 100,
-                            matching: .images,
-                            photoLibrary: PHPhotoLibrary.shared()
-                        ) {
-                            Label("Choose Photos", systemImage: "plus")
-                        }
+                    if library.authorization == .authorized {
+                        Button { library.reload() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     }
                 }
             }
-            .safeAreaInset(edge: .bottom) {
-                if photoAuthorization != .authorized {
-                    PermissionBanner(authorization: photoAuthorization, requestAccess: requestFullPhotoAccess)
-                }
-            }
-            .task {
-                await requestFullPhotoAccess()
-            }
-            .task(id: selectedItems) {
-                if photoAuthorization == .authorized {
-                    await loadSelectedPhotos()
-                }
+            .task { await library.requestAccess() }
+            .sheet(item: $selectedAsset) { asset in
+                PhotoDetailView(asset: asset, imageManager: library.imageManager)
             }
         }
-    }
-
-    private func requestFullPhotoAccess() async {
-        let current = PHPhotoLibrary.authorizationStatus(for: .readWrite)
-        if current == .notDetermined {
-            photoAuthorization = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
-        } else {
-            photoAuthorization = current
-        }
-    }
-
-    private func loadSelectedPhotos() async {
-        var loadedImages: [UIImage] = []
-        for item in selectedItems {
-            if let data = try? await item.loadTransferable(type: Data.self),
-               let image = UIImage(data: data) {
-                loadedImages.append(image)
-            }
-        }
-        images = loadedImages
     }
 }
 
 @available(iOS 16.0, *)
-private struct PermissionBanner: View {
+private final class PhotoLibraryModel: NSObject, ObservableObject, PHPhotoLibraryChangeObserver {
+    @Published private(set) var assets: [PHAsset] = []
+    @Published private(set) var authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+    let imageManager = PHCachingImageManager()
+
+    override init() { super.init(); PHPhotoLibrary.shared().register(self) }
+    deinit { PHPhotoLibrary.shared().unregisterChangeObserver(self) }
+
+    @MainActor
+    func requestAccess() async {
+        let current = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+        authorization = current == .notDetermined
+            ? await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+            : current
+        if authorization == .authorized { reload() }
+    }
+
+    @MainActor
+    func reload() {
+        guard authorization == .authorized else { return }
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+        let result = PHAsset.fetchAssets(with: options)
+        var fetched: [PHAsset] = []
+        fetched.reserveCapacity(result.count)
+        result.enumerateObjects { asset, _, _ in fetched.append(asset) }
+        assets = fetched
+    }
+
+    func photoLibraryDidChange(_ changeInstance: PHChange) { Task { @MainActor in reload() } }
+
+    static let imageRequestOptions: PHImageRequestOptions = {
+        let options = PHImageRequestOptions()
+        options.deliveryMode = .opportunistic
+        options.resizeMode = .fast
+        options.isNetworkAccessAllowed = true
+        return options
+    }()
+}
+
+@available(iOS 16.0, *)
+private struct PhotoThumbnail: View {
+    let asset: PHAsset
+    let manager: PHCachingImageManager
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image { Image(uiImage: image).resizable().scaledToFill() }
+            else { Rectangle().fill(Color.secondary.opacity(0.15)).overlay { ProgressView() } }
+        }
+        .clipped()
+        .task(id: asset.localIdentifier) {
+            image = await withCheckedContinuation { continuation in
+                manager.requestImage(for: asset, targetSize: CGSize(width: 300, height: 300),
+                                     contentMode: .aspectFill, options: PhotoLibraryModel.imageRequestOptions) {
+                    image, _ in continuation.resume(returning: image)
+                }
+            }
+        }
+    }
+}
+
+@available(iOS 16.0, *)
+private struct PhotoDetailView: View {
+    let asset: PHAsset
+    let imageManager: PHCachingImageManager
+    @Environment(\.dismiss) private var dismiss
+    @State private var image: UIImage?
+
+    var body: some View {
+        NavigationStack {
+            ZStack {
+                Color.black.ignoresSafeArea()
+                if let image { Image(uiImage: image).resizable().scaledToFit() }
+                else { ProgressView().tint(.white) }
+            }
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+            .task {
+                image = await withCheckedContinuation { continuation in
+                    imageManager.requestImage(for: asset,
+                        targetSize: CGSize(width: asset.pixelWidth, height: asset.pixelHeight),
+                        contentMode: .aspectFit, options: PhotoLibraryModel.imageRequestOptions) {
+                            image, _ in continuation.resume(returning: image)
+                        }
+                }
+            }
+        }
+    }
+}
+
+@available(iOS 16.0, *)
+private struct PermissionView: View {
     let authorization: PHAuthorizationStatus
     let requestAccess: () async -> Void
 
     var body: some View {
-        VStack(spacing: 8) {
-            Text(authorization == .limited ? "Limited photo access is enabled." : "Full photo access is needed.")
-                .font(.subheadline.weight(.semibold))
-            Text("Allow access to your entire Photos library to use this app.")
-                .font(.caption)
-                .multilineTextAlignment(.center)
-                .foregroundColor(.secondary)
+        VStack(spacing: 12) {
+            Image(systemName: "photo.on.rectangle.angled").font(.system(size: 44)).foregroundColor(.secondary)
+            Text("Full photo access is needed").font(.headline)
+            Text("Allow access to inspect your entire Photos library.")
+                .font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
             Button(authorization == .denied || authorization == .restricted ? "Open Settings" : "Allow Full Photo Access") {
                 if authorization == .denied || authorization == .restricted {
-                    if let url = URL(string: UIApplication.openSettingsURLString) {
-                        UIApplication.shared.open(url)
-                    }
-                } else {
-                    Task { await requestAccess() }
-                }
-            }
-            .buttonStyle(.borderedProminent)
-        }
-        .frame(maxWidth: .infinity)
-        .padding()
-        .background(.regularMaterial)
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                } else { Task { await requestAccess() } }
+            }.buttonStyle(.borderedProminent)
+        }.padding()
     }
 }
