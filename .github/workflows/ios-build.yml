@@ -1,0 +1,20 @@
+name: iOS build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build iOS app for simulator
+        run: >-
+          xcodebuild build
+          -project devicekit-ios.xcodeproj
+          -scheme devicekit-ios
+          -sdk iphonesimulator
+          -destination 'generic/platform=iOS Simulator'
+          CODE_SIGNING_ALLOWED=NO
+          CODE_SIGNING_REQUIRED=NO
