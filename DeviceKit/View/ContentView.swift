@@ -12,11 +12,18 @@ struct ContentView: View {
         NavigationStack {
             Group {
                 if images.isEmpty {
-                    ContentUnavailableView(
-                        "No Photos Selected",
-                        systemImage: "photo.on.rectangle.angled",
-                        description: Text("Choose photos from your iPhone library to view them here.")
-                    )
+                    VStack(spacing: 12) {
+                        Image(systemName: "photo.on.rectangle.angled")
+                            .font(.system(size: 44))
+                            .foregroundColor(.secondary)
+                        Text("No Photos Selected")
+                            .font(.headline)
+                        Text("Choose photos from your iPhone library to view them here.")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding()
                 } else {
                     ScrollView {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 3)], spacing: 3) {
