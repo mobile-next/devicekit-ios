@@ -14,7 +14,7 @@ struct ContentView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if library.authorization == .authorized {
+                if library.authorization == .authorized || library.authorization == .limited {
                     if library.assets.isEmpty {
                         VStack(spacing: 12) {
                             Image(systemName: "photo.on.rectangle").font(.system(size: 44)).foregroundColor(.secondary)
@@ -39,7 +39,7 @@ struct ContentView: View {
             .navigationTitle("Phone Photos")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    if library.authorization == .authorized {
+                    if library.authorization == .authorized || library.authorization == .limited {
                         Button { library.reload() } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                     }
                 }
@@ -67,12 +67,12 @@ private final class PhotoLibraryModel: NSObject, ObservableObject, PHPhotoLibrar
         authorization = current == .notDetermined
             ? await PHPhotoLibrary.requestAuthorization(for: .readWrite)
             : current
-        if authorization == .authorized { reload() }
+        if authorization == .authorized || authorization == .limited { reload() }
     }
 
     @MainActor
     func reload() {
-        guard authorization == .authorized else { return }
+        guard authorization == .authorized || authorization == .limited else { return }
         let options = PHFetchOptions()
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
         options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
@@ -87,7 +87,10 @@ private final class PhotoLibraryModel: NSObject, ObservableObject, PHPhotoLibrar
 
     static let imageRequestOptions: PHImageRequestOptions = {
         let options = PHImageRequestOptions()
-        options.deliveryMode = .opportunistic
+        // requestImage may call its result handler more than once for opportunistic
+        // delivery. The views use a single-result continuation, so request one
+        // definitive image to avoid a continuation-resumed-twice crash.
+        options.deliveryMode = .highQualityFormat
         options.resizeMode = .fast
         options.isNetworkAccessAllowed = true
         return options
@@ -137,7 +140,7 @@ private struct PhotoDetailView: View {
                     imageManager.requestImage(for: asset,
                         targetSize: CGSize(width: asset.pixelWidth, height: asset.pixelHeight),
                         contentMode: .aspectFit, options: PhotoLibraryModel.imageRequestOptions) {
-                            image, _ in continuation.resume(returning: image)
+                        image, _ in continuation.resume(returning: image)
                         }
                 }
             }
