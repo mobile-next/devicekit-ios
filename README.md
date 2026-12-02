@@ -290,7 +290,7 @@ devicekit-ios/
 
 Questions, issues, or ideas? [Open an issue on mobilecli](https://github.com/mobile-next/mobilecli/issues) — all feedback is welcome.
 
-Want to contribute? PRs are appreciated, on [mobilecli](https://github.com/mobile-next/mobilecli), where DeviceKit iOS now lives in `agents/ios/devicekit/`.
+Want to contribute? Open a PR on [mobilecli](https://github.com/mobile-next/mobilecli); DeviceKit iOS now lives in `agents/ios/devicekit/`.
 
 ## Acknowledgements
 
