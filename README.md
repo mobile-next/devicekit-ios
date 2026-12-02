@@ -1,5 +1,11 @@
 # DeviceKit iOS
 
+> [!IMPORTANT]
+> **DeviceKit iOS has moved into [mobilecli](https://github.com/mobile-next/mobilecli/tree/main/agents/ios/devicekit).**
+> The code now lives in `agents/ios/devicekit/` in the mobilecli repository, and is built and released with mobilecli.
+> This repository is no longer updated. Please open new issues and pull requests on
+> [mobile-next/mobilecli](https://github.com/mobile-next/mobilecli).
+
 [![Swift](https://img.shields.io/badge/Swift-5.9-orange.svg?style=flat-square)](https://swift.org)
 [![Platform](https://img.shields.io/badge/Platform-iOS%2016.0+-blue.svg?style=flat-square)](https://developer.apple.com/ios/)
 [![License](https://img.shields.io/badge/License-FSL--1.1--Apache--2.0-lightgrey.svg?style=flat-square)](LICENSE)
@@ -282,9 +288,9 @@ devicekit-ios/
 
 ## Communication
 
-Questions, issues, or ideas? [Open an issue](https://github.com/mobile-next/devicekit-ios/issues) — all feedback is welcome.
+Questions, issues, or ideas? [Open an issue on mobilecli](https://github.com/mobile-next/mobilecli/issues) — all feedback is welcome.
 
-Want to contribute? PRs are appreciated. Check open issues for good first tasks.
+Want to contribute? PRs are appreciated, on [mobilecli](https://github.com/mobile-next/mobilecli), where DeviceKit iOS now lives in `agents/ios/devicekit/`.
 
 ## Acknowledgements
 
