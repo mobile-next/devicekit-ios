@@ -1,6 +1,7 @@
 import SwiftUI
 import Photos
 import UIKit
+import AVKit
 
 extension PHAsset: Identifiable {
     public var id: String { localIdentifier }
@@ -75,7 +76,9 @@ private final class PhotoLibraryModel: NSObject, ObservableObject, PHPhotoLibrar
         guard authorization == .authorized || authorization == .limited else { return }
         let options = PHFetchOptions()
         options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-        options.predicate = NSPredicate(format: "mediaType == %d", PHAssetMediaType.image.rawValue)
+        options.predicate = NSPredicate(format: "mediaType == %d OR mediaType == %d",
+                                         PHAssetMediaType.image.rawValue,
+                                         PHAssetMediaType.video.rawValue)
         let result = PHAsset.fetchAssets(with: options)
         var fetched: [PHAsset] = []
         fetched.reserveCapacity(result.count)
@@ -95,6 +98,13 @@ private final class PhotoLibraryModel: NSObject, ObservableObject, PHPhotoLibrar
         options.isNetworkAccessAllowed = true
         return options
     }()
+
+    static let videoRequestOptions: PHVideoRequestOptions = {
+        let options = PHVideoRequestOptions()
+        options.deliveryMode = .automatic
+        options.isNetworkAccessAllowed = true
+        return options
+    }()
 }
 
 @available(iOS 16.0, *)
@@ -109,6 +119,16 @@ private struct PhotoThumbnail: View {
             else { Rectangle().fill(Color.secondary.opacity(0.15)).overlay { ProgressView() } }
         }
         .clipped()
+        .overlay(alignment: .bottomTrailing) {
+            if asset.mediaType == .video {
+                Image(systemName: "video.fill")
+                    .font(.caption.bold())
+                    .foregroundColor(.white)
+                    .padding(5)
+                    .background(.black.opacity(0.65), in: Circle())
+                    .padding(5)
+            }
+        }
         .task(id: asset.localIdentifier) {
             image = await withCheckedContinuation { continuation in
                 manager.requestImage(for: asset, targetSize: CGSize(width: 300, height: 300),
@@ -126,22 +146,34 @@ private struct PhotoDetailView: View {
     let imageManager: PHCachingImageManager
     @Environment(\.dismiss) private var dismiss
     @State private var image: UIImage?
+    @State private var videoURL: URL?
 
     var body: some View {
         NavigationStack {
             ZStack {
                 Color.black.ignoresSafeArea()
-                if let image { Image(uiImage: image).resizable().scaledToFit() }
+                if asset.mediaType == .video, let videoURL {
+                    VideoPlayer(player: AVPlayer(url: videoURL))
+                        .ignoresSafeArea()
+                } else if let image { Image(uiImage: image).resizable().scaledToFit() }
                 else { ProgressView().tint(.white) }
             }
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
             .task {
-                image = await withCheckedContinuation { continuation in
-                    imageManager.requestImage(for: asset,
-                        targetSize: CGSize(width: asset.pixelWidth, height: asset.pixelHeight),
-                        contentMode: .aspectFit, options: PhotoLibraryModel.imageRequestOptions) {
-                        image, _ in continuation.resume(returning: image)
+                if asset.mediaType == .video {
+                    videoURL = await withCheckedContinuation { continuation in
+                        imageManager.requestAVAsset(forVideo: asset, options: PhotoLibraryModel.videoRequestOptions) { avAsset, _, _ in
+                            continuation.resume(returning: (avAsset as? AVURLAsset)?.url)
                         }
+                    }
+                } else {
+                    image = await withCheckedContinuation { continuation in
+                        imageManager.requestImage(for: asset,
+                            targetSize: CGSize(width: asset.pixelWidth, height: asset.pixelHeight),
+                            contentMode: .aspectFit, options: PhotoLibraryModel.imageRequestOptions) {
+                            image, _ in continuation.resume(returning: image)
+                            }
+                    }
                 }
             }
         }
